@@ -43,6 +43,10 @@ echo "\$ sync web assets"
 rm -rf "$SRC/assets/www"
 mkdir -p "$SRC/assets/www"
 cp "$APP/www/index.html" "$SRC/assets/www/index.html"
+sed -i "s/__APP_VERSION__/$VER_NAME/" "$SRC/assets/www/index.html"
+
+echo "\$ generate remote JSON (macro.json + version.json)"
+VER_NAME="$VER_NAME" VER_CODE="$VER_CODE" RELEASE_NOTES="${RELEASE_NOTES:-}" node "$APP/tools/gen-remote-json.js"
 
 echo "\$ aapt2 compile"
 rm -rf "$SRC/compiled.zip" "$SRC/gen" "$OUT/classes" "$OUT/dex"

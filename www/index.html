@@ -1295,7 +1295,7 @@ function schedule(){
 }
 
 /* ---------- pull to refresh (drag down from the very top) ---------- */
-function doRefresh(){ countdown = refreshSec; return fetchData(); }
+function doRefresh(){ countdown = refreshSec; fetchRemoteData(); checkUpdate(); return fetchData(); }
 $('btnRefresh').onclick = doRefresh;
 $('selInterval').onchange = e => { refreshSec = +e.target.value; schedule(); };
 
@@ -1358,6 +1358,12 @@ $('selInterval').onchange = e => { refreshSec = +e.target.value; schedule(); };
   reset();
 })();
 
+/* ---------- app version + remote endpoints (GitHub) ---------- */
+const APP_VERSION = '__APP_VERSION__'; // replaced by build.sh at build time
+const DATA_URL = 'https://raw.githubusercontent.com/PatrickNoFilter/economic-health/main/macro.json';
+const VERSION_URL = 'https://raw.githubusercontent.com/PatrickNoFilter/economic-health/main/version.json';
+let DATA_UPDATED = '';
+
 buildCards();
 /* seed static policy-rate tiles (no live feed) */
 SYMBOLS.forEach(cfg => {
@@ -1369,7 +1375,7 @@ SYMBOLS.forEach(cfg => {
 /* ---------- Makro: BPS 2026 vs 2025 + health indicators ---------- */
 /* v: latest 2026 value, v2025: comparable 2025 value. deltaKind 'pp' = point
    difference, 'pct' = percent change. Filled from BPS releases. */
-const MACRO = [
+let MACRO = [
   {id:'gdp',        name:'Pertumbuhan Ekonomi', sub:'PDB', unit:'% YoY', dec:2, deltaKind:'pp',
    period:'Q3 2026', v:5.47, p2025:'Q3 2025', v2025:5.04, src:'BPS',
    note:'Kumulatif 9M26 5,45% c-to-c; konsumsi RT +5,04%, pemerintah +8,95%, investasi +6,06%.'},
@@ -1620,7 +1626,89 @@ function renderMacro(){
   }).join('');
   const dated = MACRO.filter(m => m.v != null).length;
   $('macro-note').textContent =
-    `${dated} indikator · data rilis resmi BPS 2026 vs periode sama 2025 · diperbarui saat rilis BPS terbaru`;
+    `${dated} indikator · data rilis resmi BPS 2026 vs periode sama 2025 · diperbarui saat rilis BPS terbaru` +
+    (DATA_UPDATED ? ` · data remote ${DATA_UPDATED}` : '') + ` · app v${APP_VERSION}`;
+}
+
+/* ---------- remote data + app update (GitHub) ---------- */
+/* macro.json on the repo is the live data source; the bundled MACRO above is
+   the offline fallback. A cached copy (localStorage) bridges the two. */
+function applyRemoteData(d){
+  if (!d || !Array.isArray(d.macro) || d.macro.length < 10) return false;
+  if (!d.birate || typeof d.birate.rate !== 'number') return false;
+  MACRO = d.macro;
+  const cfg = SYMBOLS.find(s => s.id === 'birate');
+  if (cfg){
+    cfg.rate = d.birate.rate; cfg.ratePrev = d.birate.ratePrev;
+    cfg.ratePrevLabel = d.birate.ratePrevLabel; cfg.rateAsOf = d.birate.rateAsOf;
+    state.birate = {price:cfg.rate, prev:cfg.ratePrev, chgPct:0, cfg};
+    paintCard('birate');
+  }
+  DATA_UPDATED = d.updated || '';
+  renderMacro();
+  return true;
+}
+async function fetchRemoteData(){
+  try{
+    const c = localStorage.getItem('eh_macro_cache');
+    if (c) applyRemoteData(JSON.parse(c));
+  }catch(e){}
+  try{
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), 8000);
+    const r = await fetch(DATA_URL, {cache:'no-store', signal:ctrl.signal});
+    clearTimeout(to);
+    if (!r.ok) return;
+    const d = await r.json();
+    if (applyRemoteData(d)){
+      try{ localStorage.setItem('eh_macro_cache', JSON.stringify(d)); }catch(e){}
+    }
+  }catch(e){}
+}
+function verCmp(a, b){
+  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++){ if ((pa[i]||0) !== (pb[i]||0)) return (pa[i]||0) - (pb[i]||0); }
+  return 0;
+}
+async function checkUpdate(){
+  try{
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), 8000);
+    const r = await fetch(VERSION_URL, {cache:'no-store', signal:ctrl.signal});
+    clearTimeout(to);
+    if (!r.ok) return;
+    const v = await r.json();
+    if (!v || !v.version || verCmp(v.version, APP_VERSION) <= 0) return;
+    let dismissed = '';
+    try{ dismissed = localStorage.getItem('eh_update_dismissed') || ''; }catch(e){}
+    if (dismissed === v.version) return;
+    showUpdateBanner(v);
+  }catch(e){}
+}
+function showUpdateBanner(v){
+  let b = $('update-banner');
+  if (!b){
+    b = document.createElement('div');
+    b.id = 'update-banner';
+    b.style.cssText = 'position:fixed;left:10px;right:10px;bottom:10px;z-index:999;background:#12203a;border:1px solid #2b4a7a;border-radius:12px;padding:12px 14px;color:var(--txt);box-shadow:0 6px 24px rgba(0,0,0,.5)';
+    document.body.appendChild(b);
+  }
+  const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  b.innerHTML = '<div style="font-weight:700">Pembaruan tersedia: v' + esc(v.version) + '</div>' +
+    (v.notes ? '<div style="font-size:13px;color:var(--mut);margin:4px 0 8px">' + esc(v.notes) + '</div>' : '') +
+    '<div style="display:flex;gap:8px;margin-top:6px">' +
+    '<button id="upd-go" style="flex:1;padding:9px;border:0;border-radius:8px;background:var(--up);color:#04150a;font-weight:700">Download &amp; instal</button>' +
+    '<button id="upd-x" style="padding:9px 12px;border:1px solid #2b4a7a;border-radius:8px;background:transparent;color:var(--mut)">Nanti</button></div>' +
+    '<div style="font-size:11px;color:var(--mut);margin-top:6px">Versi saat ini v' + esc(APP_VERSION) + ' · unduhan otomatis, instal satu ketuk</div>';
+  $('upd-go').onclick = () => {
+    const fname = 'EconomicHealth-v' + v.version + '.apk';
+    if (window.Android && Android.downloadUpdate) Android.downloadUpdate(v.apk, fname);
+    else window.open(v.apk, '_blank');
+  };
+  $('upd-x').onclick = () => {
+    try{ localStorage.setItem('eh_update_dismissed', v.version); }catch(e){}
+    b.remove();
+  };
 }
 
 /* tab switching */
@@ -1636,6 +1724,7 @@ document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
 });
 
 renderMacro();
+fetchRemoteData(); checkUpdate();
 
 tickClock(); setInterval(tickClock, 1000);
 schedule(); fetchData(); refreshWatchlist(); setInterval(refreshWatchlist, 5*60*1000);
