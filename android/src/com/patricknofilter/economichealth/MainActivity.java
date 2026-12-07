@@ -136,7 +136,18 @@ public class MainActivity extends Activity {
         ws.setUserAgentString("Mozilla/5.0 (Linux; Android 14; SM-A336E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
         wv.setWebViewClient(new WebViewClient());
         wv.addJavascriptInterface(new UpdateBridge(this), "Android");
-        registerReceiver(downloadReceiver, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
+        // Android 14+ requires an explicit export flag for this broadcast;
+        // the sender is the system DownloadManager, so EXPORTED it is.
+        // Guarded so a receiver problem can never take the app down.
+        try {
+            IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(downloadReceiver, filter);
+            }
+        } catch (Exception ignored) {
+        }
         setContentView(wv);
         if (savedInstanceState == null) {
             wv.loadUrl("file:///android_asset/www/index.html");

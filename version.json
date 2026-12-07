@@ -1,6 +1,6 @@
 {
- "version": "2.10.0",
- "code": 21000,
- "apk": "https://github.com/PatrickNoFilter/economic-health/releases/download/v2.10.0/EconomicHealth-v2.10.0.apk",
- "notes": "Data Makro kini otomatis dari GitHub; app mendeteksi & mengunduh pembaruan sendiri."
+ "version": "2.10.1",
+ "code": 21001,
+ "apk": "https://github.com/PatrickNoFilter/economic-health/releases/download/v2.10.1/EconomicHealth-v2.10.1.apk",
+ "notes": "Perbaikan force-close di Android 14+ (registrasi receiver update)."
 }
